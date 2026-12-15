@@ -5,7 +5,7 @@ Run:   py discord_news.py [--dry]
 The bot only needs 'View Channel' + 'Read Message History' on that one channel, and the
 'Message Content Intent' switched on in the Discord developer portal."""
 import os, re, sys, time, datetime, requests, mwclient
-UA="TarkovWikiImageImporter/1.0 (wiki admin Qirushing; discord news bridge)"
+UA="TarkovWikiImageImporter/1.0 (one-time import by wiki admin Qirushing)"
 KEEP=2
 def _pair(env1, env2, path):
     """Secrets come from environment variables (GitHub Actions) or a local 2-line file."""
