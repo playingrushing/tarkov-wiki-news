@@ -1,0 +1,4 @@
+discord_token.txt
+creds.txt
+*.log
+__pycache__/
