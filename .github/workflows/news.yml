@@ -1,13 +1,13 @@
-name: Update wiki news from Discord
+name: Update news.json from Discord
 on:
   schedule:
     - cron: "*/15 * * * *"     # every 15 minutes (GitHub may delay runs a few minutes)
-  workflow_dispatch: {}          # "Run workflow" button for manual runs
+  workflow_dispatch: {}
 concurrency:
   group: wiki-news
   cancel-in-progress: false
 permissions:
-  contents: read
+  contents: write
 jobs:
   update:
     runs-on: ubuntu-latest
@@ -17,11 +17,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: pip
-      - run: pip install -r requirements.txt
-      - run: python discord_news.py
+      - run: pip install requests
+      - run: python discord_news.py --json
         env:
           DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
           DISCORD_CHANNEL: ${{ secrets.DISCORD_CHANNEL }}
-          WIKI_USER: ${{ secrets.WIKI_USER }}
-          WIKI_PASS: ${{ secrets.WIKI_PASS }}
+      - name: Commit and refresh CDN cache if news changed
+        run: |
+          if [ -n "$(git status --porcelain news.json)" ]; then
+            git config user.name "news-bot"; git config user.email "news-bot@users.noreply.github.com"
+            git add news.json && git commit -m "Update news" && git push
+            curl -fsS "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/news.json" || true
+          fi

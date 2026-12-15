@@ -4,7 +4,7 @@ Secrets: env vars DISCORD_TOKEN, DISCORD_CHANNEL, WIKI_USER, WIKI_PASS (GitHub A
 Run:   py discord_news.py [--dry]
 The bot only needs 'View Channel' + 'Read Message History' on that one channel, and the
 'Message Content Intent' switched on in the Discord developer portal."""
-import os, re, sys, time, datetime, requests, mwclient
+import os, re, sys, time, datetime, requests
 UA="TarkovWikiImageImporter/1.0 (one-time import by wiki admin Qirushing)"
 KEEP=2
 def _pair(env1, env2, path):
@@ -37,23 +37,42 @@ for m in r.json():                                    # newest first
     ts=datetime.datetime.fromisoformat(m["timestamp"]).astimezone(datetime.timezone.utc)
     posts.append((ts,body))
 posts=posts[:KEEP]
-def block(ts,body):
-    lines=[l for l in body.splitlines() if md(l)]
-    if lines and re.match(r"(dear|hello|hi|attention|greetings)\b",md(lines[0]),re.I) and len(lines)>1: lines=lines[1:]   # drop greeting line
-    first=md(lines[0]) if lines else ""
-    rest=" ".join(md(l) for l in lines[1:])
+def plain(t):
+    t=re.sub(r"<@[&!]?\d+>|<#\d+>","",t); t=re.sub(r"@(everyone|here|News)\b","",t); t=re.sub(r"<a?:\w+:\d+>","",t)
+    t=re.sub(r"\[([^\]]+)\]\(https?://[^)\s]+\)",r"\1",t); t=re.sub(r"https?://\S+","",t)
+    t=re.sub(r"\*\*(.+?)\*\*",r"\1",t); t=re.sub(r"__(.+?)__",r"\1",t); t=re.sub(r"(?<!\*)\*(?!\*)(.+?)\*",r"\1",t)
+    return re.sub(r"[ \t]+"," ",t).strip()
+def split(body,f):
+    lines=[l for l in body.splitlines() if f(l)]
+    if lines and re.match(r"(dear|hello|hi|attention|greetings)\b",f(lines[0]),re.I) and len(lines)>1: lines=lines[1:]   # drop greeting line
+    first=f(lines[0]) if lines else ""
+    rest=" ".join(f(l) for l in lines[1:])
     if len(lines)>=1 and (len(first)>90 or len(lines)>1 and first.endswith(".")):                              # headline = first sentence
         sent=re.split(r"(?<=[.!?])\s+",first,maxsplit=1)
         if len(sent)==2: first,rest=sent[0],(sent[1]+" "+rest).strip()
     first=first.rstrip(".")
-    if len(first)>110 and not rest: first,rest=first[:110].rsplit(" ",1)[0]+"…",first
-    rest=(rest[:330].rsplit(" ",1)[0]+"…") if len(rest)>330 else rest
+    if len(first)>110 and not rest: first,rest=first[:110].rsplit(" ",1)[0]+"\u2026",first
+    rest=(rest[:330].rsplit(" ",1)[0]+"\u2026") if len(rest)>330 else rest
+    return first,rest
+def block(ts,body):
+    first,rest=split(body,md)
     return f'<div class="eft-news"><span class="eft-badge alt">{ts:%d %b %Y}</span> <b>{first}</b><div class="eft-newsbody">{rest}</div></div>'
+if "--json" in sys.argv:                                  # GitHub Actions mode: no wiki login, just publish news.json
+    import json
+    items=[]
+    for ts,body in posts:
+        a,b=split(body,plain); items.append({"date":f"{ts:%d %b %Y}","title":a,"body":b})
+    new=json.dumps({"items":items},ensure_ascii=False,indent=1)+"\n"
+    old=open("news.json",encoding="utf-8").read() if os.path.exists("news.json") else ""
+    if new!=old: open("news.json","w",encoding="utf-8").write(new); print("news.json updated")
+    else: print("no change")
+    sys.exit()
 text='<div class="eft-h">Latest news</div>\n{{News alert}}\n'+"\n".join(block(*p) for p in posts)
 text+='\n<div style="margin-top:8px;font-size:.85em;">Source: Battlestate Games official announcements &middot; [https://www.escapefromtarkov.com/news Official news]</div>'
 if "--dry" in sys.argv: print(text); sys.exit()
 
 def push():
+    import mwclient
     u,p=_pair("WIKI_USER","WIKI_PASS","creds.txt")
     s=mwclient.Site("escapefromtarkov.miraheze.org",path="/w/",scheme="https",do_init=False)
     s.connection.headers["User-Agent"]=UA; s.site_init(); s.login(u,p)
